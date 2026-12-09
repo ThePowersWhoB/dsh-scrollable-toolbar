@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>dsh-scrollable-toolbar — Architecture & Interactive Preview (v1.1)</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --green: #3fb950; --orange: #d29922; --red: #f85149;
+    --purple: #bc8cff; --pink: #f778ba;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #ffffff; --surface: #f6f8fa; --border: #d0d7de;
+      --text: #1f2328; --muted: #656d76; --accent: #0969da;
+      --green: #1a7f37; --orange: #9a6700; --red: #cf222e;
+      --purple: #8250df; --pink: #bf3989;
+    }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; padding: 24px; line-height: 1.5; }
+  h1 { font-size: 24px; margin-bottom: 8px; }
+  h2 { font-size: 18px; margin: 32px 0 12px; color: var(--accent); }
+  h3 { font-size: 15px; margin: 20px 0 8px; color: var(--muted); }
+  p, li { font-size: 14px; line-height: 1.6; color: var(--muted); }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; margin-right: 6px; }
+  .badge-client { background: #1f6feb33; color: var(--accent); border: 1px solid #1f6feb55; }
+  .badge-css { background: #3fb95033; color: var(--green); border: 1px solid #3fb95055; }
+  .badge-js { background: #d2992233; color: var(--orange); border: 1px solid #d2992255; }
+  .badge-popup { background: #bc8cff33; color: var(--purple); border: 1px solid #bc8cff55; }
+
+  /* Architecture Diagram */
+  .arch-diagram { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
+  .arch-layer { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; position: relative; }
+  .arch-layer-label { position: absolute; top: -10px; left: 16px; background: var(--bg); padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; }
+  .arch-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch; }
+  .arch-box { flex: 1; min-width: 170px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .arch-box-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+  .arch-box-desc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .arch-box-accent { border-color: var(--accent); }
+  .arch-box-green { border-color: var(--green); }
+  .arch-box-orange { border-color: var(--orange); }
+  .arch-box-purple { border-color: var(--purple); }
+
+  /* Flow Arrow */
+  .flow-arrow { text-align: center; color: var(--muted); font-size: 20px; line-height: 1; }
+
+  /* Comparison Grid */
+  .comp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+  @media (max-width: 640px) { .comp-grid { grid-template-columns: 1fr; } }
+  .comp-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .comp-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+  .comp-bad { color: var(--red); }
+  .comp-good { color: var(--green); }
+
+  /* Interactive Mobile Phone Simulation */
+  .phone-frame {
+    width: 375px; max-width: 100%; height: 580px; margin: 24px auto;
+    background: #000; border: 10px solid #2d333b; border-radius: 36px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.4); position: relative;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .phone-notch {
+    height: 24px; background: #000; display: flex; justify-content: center; align-items: center; z-index: 100;
+  }
+  .notch-pill { width: 70px; height: 14px; background: #161b22; border-radius: 7px; }
+  .phone-screen {
+    flex: 1; background: #12161c; position: relative; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .phone-header {
+    height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid #21262d; font-size: 12px; color: var(--muted);
+  }
+  .phone-chat {
+    flex: 1; padding: 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; font-size: 13px; overflow-y: auto;
+  }
+  .chat-msg { background: #21262d; padding: 8px 12px; border-radius: 12px; max-width: 80%; align-self: flex-start; color: #c9d1d9; }
+  
+  /* Composer Card */
+  .composer-card {
+    background: #1c2128; border: 1px solid #30363d; border-radius: 16px 16px 0 0;
+    padding: 10px 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; z-index: 20;
+  }
+  .composer-input {
+    background: transparent; border: none; outline: none; color: #f0f6fc; font-size: 13px; resize: none; height: 32px;
+  }
+
+  /* Single-Row Scrollable Toolbar inside Phone */
+  .phone-toolbar {
+    display: flex !important; flex-wrap: nowrap !important; align-items: center;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x;
+    gap: 8px; padding: 2px 0; cursor: grab; user-select: none;
+  }
+  .phone-toolbar::-webkit-scrollbar { display: none; }
+  .phone-toolbar.is-dragging { cursor: grabbing; }
+
+  /* Hero Workspace Row inside Simulation (New Sessions) */
+  .phone-hero-headline {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    margin-bottom: 6px; font-weight: 600; color: #f0f6fc;
+  }
+  .phone-hero-row {
+    display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important;
+    align-items: center; justify-content: flex-start; gap: 12px; min-height: 38px;
+    padding: 4px 6px; margin-bottom: 8px; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; cursor: grab; user-select: none;
+  }
+  .phone-hero-row::-webkit-scrollbar { display: none; }
+  .phone-hero-chip {
+    flex: 0 0 auto !important; height: 30px; border-radius: 6px;
+    background: transparent; border: 1px solid #30363d; color: #f0f6fc;
+    font-size: 12px; font-weight: 500; padding: 4px 10px; display: inline-flex;
+    align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+    line-height: normal; transition: background 0.15s, border-color 0.15s;
+  }
+  .phone-hero-chip:hover { background: #272d37; border-color: #58a6ff; }
+  .phone-hero-chip.active { background: #1f6feb33; border-color: #58a6ff; color: #58a6ff; }
+  #btn-hero-mode { margin-left: 14px; }
+
+  .phone-btn {
+    flex: 0 0 auto !important; height: 30px; border-radius: 8px;
+    background: #272d37; border: 1px solid #373e4a; color: #c9d1d9;
+    font-size: 12px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s;
+  }
+  .phone-btn:hover { background: #323945; border-color: #58a6ff; }
+  .phone-btn.active { background: #1f6feb33; border-color: #58a6ff; color: #58a6ff; font-weight: 600; }
+  .phone-btn-icon { width: 30px; padding: 0; justify-content: center; font-size: 14px; }
+  .phone-send {
+    width: 32px; height: 32px; border-radius: 50%; background: #2f81f7; color: #fff;
+    border: none; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    cursor: pointer; margin-left: auto;
+  }
+
+  /* Centered Popup Overlay Inside Phone */
+  .phone-popup-backdrop {
+    position: absolute; inset: 0; background: rgba(0,0,0,0.5); z-index: 50; display: none; backdrop-filter: blur(2px);
+  }
+  .phone-popup-backdrop.show { display: block; }
+
+  .phone-popup {
+    position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(20px);
+    width: calc(100% - 24px); max-width: 340px; background: #1c2128;
+    border: 1px solid #444c56; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,0.6);
+    z-index: 60; display: flex; flex-direction: column; overflow: hidden; opacity: 0;
+    max-height: calc(100% - 110px); /* Strict top cutout prevention */
+    pointer-events: none; transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .phone-popup.show {
+    opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0);
+  }
+  .popup-head {
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 12px;
+    border-bottom: 1px solid #30363d; font-size: 13px; font-weight: 600; color: #f0f6fc;
+  }
+  .popup-close {
+    background: transparent; border: none; color: #8b949e; cursor: pointer; font-size: 16px;
+  }
+  .popup-search {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 6px 10px;
+    color: #c9d1d9; font-size: 12px; margin: 8px 12px 4px; outline: none;
+  }
+  .popup-list {
+    max-height: 220px; overflow-y: auto; padding: 4px 6px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .popup-item {
+    display: flex; align-items: center; justify-content: space-between; padding: 8px 10px;
+    border-radius: 8px; color: #c9d1d9; font-size: 12px; cursor: pointer;
+  }
+  .popup-item:hover { background: #272d37; }
+  .popup-item.selected { background: #1f6feb22; color: #58a6ff; font-weight: 600; }
+  .popup-badge { font-size: 10px; background: #30363d; padding: 2px 6px; border-radius: 4px; color: #8b949e; }
+
+  .phone-instructions {
+    text-align: center; font-size: 12px; color: var(--muted); margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<h1>📱 dsh-scrollable-toolbar (v1.2)</h1>
+<p class="subtitle">Complete Architecture & Interactive Visualizer for Universal Single-Row Scrolling, Hero Workspace Row Controller, & Centered Popups</p>
+
+<span class="badge badge-client">Client Plugin</span>
+<span class="badge badge-css">Universal Toolbar (Desktop & Mobile)</span>
+<span class="badge badge-js">Hero Row Controller (New Sessions)</span>
+<span class="badge badge-popup">Popup Auto-Center Manager</span>
+
+<h2>1. Problem vs Solution Comparison</h2>
+
+<div class="comp-grid">
+  <div class="comp-card">
+    <div class="comp-title comp-bad">⚠️ Default Behavior (Before)</div>
+    <ul>
+      <li><strong>Toolbar Icon Stacking:</strong> Composer toolbar wraps into 2–3 rows on mobile (< 768px) and desktop when multiple plugins are loaded.</li>
+      <li><strong>Hero Row Overlapping on Mobile:</strong> In new sessions, the two icons above the chat box (`📁 Workspace` and `🔄 Mode`) stack vertically or collide and overlap textually.</li>
+      <li><strong>Partial Popups:</strong> Popups anchor relative to trigger (`left: 0`). When trigger is scrolled right, popup extends off-screen.</li>
+    </ul>
+  </div>
+  <div class="comp-card">
+    <div class="comp-title comp-good">✨ Managed Behavior (With Plugin v1.2)</div>
+    <ul>
+      <li><strong>Universal Single-Row Toolbar:</strong> All tools stay strictly in a single row with pointer drag & touch scroll on desktop and mobile.</li>
+      <li><strong>Hero Workspace Row Non-Stacking:</strong> The two icons above the chat box remain side-by-side on the same row with zero overlapping on mobile.</li>
+      <li><strong>Desktop Mouse Wheel Panning:</strong> Converts vertical mouse wheel `deltaY` into smooth horizontal scrolling across icons.</li>
+      <li><strong>Zero-Motion Centered Popups:</strong> All menus (`@` roster, model picker, workspace, mode) auto-position in the viewport center above composer with top clearance ≥ 24px.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>2. Interactive Live Mobile Simulation</h2>
+<p class="subtitle">Drag the toolbar or hero buttons horizontally. Tap <strong>📁 Law School</strong>, <strong>🔄 Mode</strong>, <strong>@ (Agents)</strong>, or <strong>Model (OP)</strong> to see the centered popup in action!</p>
+
+<div class="phone-frame">
+  <div class="phone-notch"><div class="notch-pill"></div></div>
+  <div class="phone-screen">
+    <div class="phone-header">
+      <span>💬 DeepSeek Chat</span>
+      <span>9:41 📶</span>
+    </div>
+    
+    <div class="phone-chat">
+      <div class="phone-hero-headline">
+        <span style="font-size: 15px;">🐋 Into the Unknown</span>
+        <span class="popup-badge" style="background: #1f6feb33; color: #58a6ff;">Preview</span>
+      </div>
+      <!-- Hero Workspace Row: Guaranteed Single-Row & Anti-Collision -->
+      <div class="phone-hero-row" id="sim-hero-row">
+        <button class="phone-hero-chip" id="btn-hero-workspace">📁 Law School ▾</button>
+        <button class="phone-hero-chip" id="btn-hero-mode">🔄 Standard mode ▾</button>
+      </div>
+      <div class="chat-msg">Hello! How can I assist you with your project today?</div>
+    </div>
+
+    <!-- Centered Popup Overlay -->
+    <div class="phone-popup-backdrop" id="sim-backdrop"></div>
+    <div class="phone-popup" id="sim-popup">
+      <div class="popup-head">
+        <span id="popup-title">Search models...</span>
+        <button class="popup-close" id="sim-popup-close">✕</button>
+      </div>
+      <input type="text" class="popup-search" id="popup-search" placeholder="Filter..." />
+      <div class="popup-list" id="popup-content">
+        <!-- Injected via JS -->
+      </div>
+    </div>
+
+    <!-- Chat Composer -->
+    <div class="composer-card" id="sim-composer">
+      <textarea class="composer-input" placeholder="Describe what you want to build..." readonly></textarea>
+      
+      <!-- Single Row Scrollable Toolbar -->
+      <div class="phone-toolbar" id="sim-toolbar">
+        <button class="phone-btn phone-btn-icon" title="Commands">+</button>
+        <button class="phone-btn" title="Workspace Mode">Workspace Write ▾</button>
+        <button class="phone-btn" title="Auto-continue">Auto-continue</button>
+        <button class="phone-btn phone-btn-icon" title="Prompt Library">💡</button>
+        <button class="phone-btn phone-btn-icon" title="Notifications">🔔</button>
+        <button class="phone-btn phone-btn-icon" id="btn-agents" title="Custom Agents">@</button>
+        <button class="phone-btn" title="Mode">standard ▾</button>
+        <button class="phone-btn phone-btn-icon" title="Sparkle">✦</button>
+        <button class="phone-btn phone-btn-icon" title="Grid View">▦</button>
+        <button class="phone-btn" id="btn-model" title="Select Model">OP ▾</button>
+        <button class="phone-btn phone-btn-icon" title="Voice Input">🎤</button>
+        <button class="phone-send" title="Send">↑</button>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="phone-instructions">👆 Swipe/drag across toolbar or hero buttons horizontally. Tap <strong>📁 Law School</strong>, <strong>🔄 Standard mode</strong>, <strong>@</strong>, or <strong>OP ▾</strong> to trigger the centered popup!</p>
+
+<h2>3. Architecture Layers & Flow</h2>
+
+<div class="arch-diagram">
+  <!-- Layer 1 -->
+  <div class="arch-layer">
+    <div class="arch-layer-label">DSH Platform UI (InputBar)</div>
+    <div class="arch-row">
+      <div class="arch-box">
+        <div class="arch-box-title">div[class*="_row"]</div>
+        <div class="arch-box-desc">Native composer flex container. Houses leading tools and trailing controls.</div>
+      </div>
+      <div class="arch-box">
+        <div class="arch-box-title">Slot Registry</div>
+        <div class="arch-box-desc">Slots: conversation.input.left, conversation.input.right, model selector, plan, permissions.</div>
+      </div>
+      <div class="arch-box">
+        <div class="arch-box-title">Portaled Elements</div>
+        <div class="arch-box-desc">MenuSurface, .arp-panel, floating overlays rendered into document.body or tool buttons.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-arrow">▼</div>
+
+  <!-- Layer 2 -->
+  <div class="arch-layer" style="border-color: var(--accent);">
+    <div class="arch-layer-label" style="color: var(--green);">dsh-scrollable-toolbar Engine</div>
+    <div class="arch-row">
+      <div class="arch-box arch-box-accent">
+        <div class="arch-box-title">🎨 Scoped CSS Injector</div>
+        <div class="arch-box-desc">Injects mobile media query (max-width: 768px): nowrap flex, overflow-x auto, scrollbar hide, and centered popup coordinates.</div>
+      </div>
+      <div class="arch-box arch-box-orange">
+        <div class="arch-box-title">🖱️ Drag-Scroll Engine</div>
+        <div class="arch-box-desc">Pointer events with 4px threshold. Distinguishes taps from dragging. Suppresses accidental clicks when panning.</div>
+      </div>
+      <div class="arch-box arch-box-purple">
+        <div class="arch-box-title">🎯 Popup Auto-Center Manager</div>
+        <div class="arch-box-desc">Tracks active trigger button. Detects newly opened menus/panels via MutationObserver and forces horizontal center placement.</div>
+      </div>
+      <div class="arch-box arch-box-green">
+        <div class="arch-box-title">👁️ DOM Lifecycle Observer</div>
+        <div class="arch-box-desc">Watches document body for composer mount/unmount and re-renders across session switches.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-arrow">▼</div>
+
+  <!-- Layer 3 -->
+  <div class="arch-layer">
+    <div class="arch-layer-label">Mobile Browser Viewport (&lt; 768px)</div>
+    <div class="arch-row">
+      <div class="arch-box">
+        <div class="arch-box-title">Single-Row Strip</div>
+        <div class="arch-box-desc">Toolbar stays strictly 1 row high. Every button has flex: 0 0 auto and full hit area.</div>
+      </div>
+      <div class="arch-box">
+        <div class="arch-box-title">Zero-Motion Centered Dialogs</div>
+        <div class="arch-box-desc">Popups sit directly above the composer in the center of the mobile screen with guaranteed top clearance (top ≥ 24px).</div>
+      </div>
+      <div class="arch-box">
+        <div class="arch-box-title">Zero Layout Shift</div>
+        <div class="arch-box-desc">Opening popups never shifts the toolbar icons, page, or window. Everything stays static and undisturbed.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Interactive Simulation Logic
+(function() {
+  const toolbar = document.getElementById('sim-toolbar');
+  const heroRow = document.getElementById('sim-hero-row');
+  const popup = document.getElementById('sim-popup');
+  const backdrop = document.getElementById('sim-backdrop');
+  const closeBtn = document.getElementById('sim-popup-close');
+  const btnModel = document.getElementById('btn-model');
+  const btnAgents = document.getElementById('btn-agents');
+  const btnHeroWorkspace = document.getElementById('btn-hero-workspace');
+  const btnHeroMode = document.getElementById('btn-hero-mode');
+  const popupTitle = document.getElementById('popup-title');
+  const popupContent = document.getElementById('popup-content');
+
+  // Generic Drag-scroll & Wheel attachment
+  function makeScrollable(el) {
+    if (!el) return;
+    let isDown = false, startX = 0, scrollStart = 0, isDragging = false;
+    el.addEventListener('pointerdown', (e) => {
+      isDown = true;
+      isDragging = false;
+      startX = e.clientX;
+      scrollStart = el.scrollLeft;
+      el.classList.add('is-dragging');
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!isDown) return;
+      const delta = e.clientX - startX;
+      if (Math.abs(delta) > 4) isDragging = true;
+      if (isDragging) {
+        el.scrollLeft = scrollStart - delta;
+      }
+    });
+    el.addEventListener('pointerup', (e) => {
+      isDown = false;
+      el.classList.remove('is-dragging');
+      el.releasePointerCapture(e.pointerId);
+    });
+    el.addEventListener('wheel', (e) => {
+      if (e.deltaY !== 0 && e.deltaX === 0) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+  }
+
+  makeScrollable(toolbar);
+  makeScrollable(heroRow);
+
+  // Model Selector popup data
+  const modelItems = [
+    { name: 'deepseek-v4.1-flash-free', badge: 'Active', selected: true },
+    { name: 'beam-free', badge: 'Ctrl+1' },
+    { name: 'big-pickle', badge: 'Ctrl+2' },
+    { name: 'flint-40b-free', badge: 'Ctrl+4' },
+    { name: 'glm-5.3-flash-free', badge: 'Ctrl+5' }
+  ];
+
+  // Custom Agent roster popup data
+  const agentItems = [
+    { name: '⚡ system-architect', badge: 'Architect' },
+    { name: '🔬 research-specialist', badge: 'Research' },
+    { name: '📝 documentation-scribe', badge: 'Writing' },
+    { name: '🛡️ security-auditor', badge: 'Security' },
+    { name: '📱 mobile-ux-designer', badge: 'Design', selected: true }
+  ];
+
+  // Workspace Selector popup data
+  const workspaceItems = [
+    { name: '📁 Law School', badge: 'Active', selected: true },
+    { name: '📁 global-workspace', badge: 'Default' },
+    { name: '📁 RooWorkflows', badge: 'Project' },
+    { name: '📁 dev-projects', badge: 'Recent' }
+  ];
+
+  // Mode Selector popup data
+  const modeItems = [
+    { name: '🔄 Standard mode', badge: 'Active', selected: true },
+    { name: '🔄 Creator mode', badge: 'Cordis' },
+    { name: '🔄 Minimal mode', badge: 'Lite' },
+    { name: '🔄 Research mode', badge: 'Deep' }
+  ];
+
+  function openPopup(title, items, triggerBtn) {
+    popupTitle.textContent = title;
+    popupContent.innerHTML = '';
+    items.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'popup-item' + (item.selected ? ' selected' : '');
+      row.innerHTML = `<span>${item.name}</span><span class="popup-badge">${item.badge}</span>`;
+      row.onclick = () => closePopup();
+      popupContent.appendChild(row);
+    });
+
+    // Zero-Motion Guarantee: highlight trigger button without scrolling toolbar or window
+    document.querySelectorAll('.phone-btn, .phone-hero-chip').forEach(b => b.classList.remove('active'));
+    if (triggerBtn) triggerBtn.classList.add('active');
+
+    popup.classList.add('show');
+    backdrop.classList.add('show');
+  }
+
+  function closePopup() {
+    popup.classList.remove('show');
+    backdrop.classList.remove('show');
+    document.querySelectorAll('.phone-btn, .phone-hero-chip').forEach(b => b.classList.remove('active'));
+  }
+
+  if (btnModel) btnModel.addEventListener('click', () => openPopup('Select Model', modelItems, btnModel));
+  if (btnAgents) btnAgents.addEventListener('click', () => openPopup('Agent Roster (@)', agentItems, btnAgents));
+  if (btnHeroWorkspace) btnHeroWorkspace.addEventListener('click', () => openPopup('Select Workspace', workspaceItems, btnHeroWorkspace));
+  if (btnHeroMode) btnHeroMode.addEventListener('click', () => openPopup('Select Execution Mode', modeItems, btnHeroMode));
+
+  if (closeBtn) closeBtn.addEventListener('click', closePopup);
+  if (backdrop) backdrop.addEventListener('click', closePopup);
+})();
+</script>
+
+</body>
+</html>
